@@ -13,6 +13,9 @@
 #include "encode_base64.h"
 #include "encode_base85.h"
 
+/* Hex doubles the size; base64/base85 need less. */
+#define ENCODED_BUFFER_SIZE (2 * MAX_LENGTH + 16)
+
 /* Mode function forward declarations */
 int execute_mode_simple(CryptoAlgo algo,
                         const unsigned char *input, size_t input_len,
@@ -20,6 +23,8 @@ int execute_mode_simple(CryptoAlgo algo,
 
 int execute_mode_explode(CryptoAlgo algo,
                          const unsigned char *input, size_t input_len,
+                         const unsigned char *salt, size_t salt_len,
+                         unsigned long rounds,
                          size_t req_length,
                          unsigned char *output, size_t max_out_len, size_t *out_len);
 
@@ -145,7 +150,11 @@ int run_amnesic_pipeline(const PipelineConfig *config) {
         }
 
         case MODE_EXPLODE:
-            ret = execute_mode_explode(active_config.algo, input_buffer, input_len, active_config.length, raw_output, sizeof(raw_output), &raw_output_len);
+            ret = execute_mode_explode(active_config.algo, input_buffer, input_len,
+                                       (const unsigned char *)active_config.salt,
+                                       active_config.salt ? strlen(active_config.salt) : 0,
+                                       active_config.rounds,
+                                       active_config.length, raw_output, sizeof(raw_output), &raw_output_len);
             break;
 
         default:
@@ -158,10 +167,11 @@ int run_amnesic_pipeline(const PipelineConfig *config) {
 
     if (ret != AMNESIC_SUCCESS) {
         secure_wipe(raw_output, sizeof(raw_output));
+        fprintf(stderr, "Error: Processing failed (code %d).\n", ret);
         return ret;
     }
 
-    char encoded_output[MAX_OUTPUT_SIZE];
+    static char encoded_output[ENCODED_BUFFER_SIZE];
     size_t encoded_len = 0;
     secure_wipe(encoded_output, sizeof(encoded_output));
 
@@ -190,7 +200,8 @@ int run_amnesic_pipeline(const PipelineConfig *config) {
             printf("============================================================\n");
 
             const char *algo_str = (active_config.algo == ALGO_SHA512) ? "SHA-512" :
-                                   (active_config.algo == ALGO_SHA256) ? "SHA-256" : "BLAKE3";
+                                   (active_config.algo == ALGO_SHA256) ? "SHA-256" :
+                                   (active_config.algo == ALGO_BLAKE3_LEGACY) ? "BLAKE3-LEGACY" : "BLAKE3";
             const char *enc_str = (active_config.encoding == ENCODE_BASE64) ? "BASE64" :
                                   (active_config.encoding == ENCODE_BASE85) ? "BASE85" : "HEX";
             const char *mode_str = (active_config.mode == MODE_PROCESS) ? "PROCESS" :

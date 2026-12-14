@@ -7,6 +7,8 @@
 
 #define MAX_INPUT_SIZE 4096
 #define MAX_OUTPUT_SIZE 8192
+/* Largest raw output (--length) accepted; hex of it must fit MAX_OUTPUT_SIZE. */
+#define MAX_LENGTH 4096
 
 #define AMNESIC_SUCCESS 0
 #define AMNESIC_ERR_MEMORY -1
@@ -15,6 +17,7 @@
 #define AMNESIC_ERR_VARIANT -4
 #define AMNESIC_ERR_ENCODER -5
 #define AMNESIC_ERR_ARGS -6
+#define AMNESIC_ERR_LENGTH -7
 
 typedef enum {
     MODE_SIMPLE = 1,
@@ -25,7 +28,8 @@ typedef enum {
 typedef enum {
     ALGO_SHA256 = 1,
     ALGO_SHA512 = 2,
-    ALGO_BLAKE3 = 3
+    ALGO_BLAKE3 = 3,
+    ALGO_BLAKE3_LEGACY = 4  /* pre-fix BLAKE3, compatibility only */
 } CryptoAlgo;
 
 typedef enum {

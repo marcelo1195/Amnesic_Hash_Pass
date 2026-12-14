@@ -55,8 +55,9 @@ debug: CFLAGS += -g -DDEBUG
 debug: $(OBJS)
 	$(CC) $(CFLAGS) -o $(TARGET) $(OBJS)
 
-test: $(TEST_TARGET)
+test: $(TEST_TARGET) $(TARGET)
 	./$(TEST_TARGET)
+	bash tests/cli_tests.sh ./$(TARGET)
 
 $(TEST_TARGET): $(TEST_OBJS)
 	$(CC) $(CFLAGS) -o $@ $(TEST_OBJS)

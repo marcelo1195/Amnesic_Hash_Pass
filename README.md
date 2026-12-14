@@ -95,7 +95,11 @@ amnesic_hasher [MODE] [OPTIONS]
 ### Modes (Select One)
 - `--simple` : Direct 1:1 hash mapping (Default mode).
 - `--process <N>` : Process input using registered transformation variant `<N>`.
-- `--explode` : Entropy expansion mode using iterative hashing / BLAKE3 XOF.
+- `--explode` : Key stretching followed by output expansion (see the specification below).
+
+### Explode Options
+- `--rounds <N>` : Stretching rounds (default 50000, `0` disables stretching).
+- `--salt <text>` : Text prepended to the input before stretching. It is a domain separator (for example the volume name), not a secret: it is visible in the process list and in shell history.
 
 ### Terminal & Anti-Forensics
 - `-t`, `--terminal` : Launch interactive popup window; leaves zero trace in main shell history.
@@ -104,6 +108,7 @@ amnesic_hasher [MODE] [OPTIONS]
 - `sha512` : SHA-512 (default algorithm)
 - `sha256` : SHA-256
 - `blake3` : BLAKE3 (supports arbitrary output lengths)
+- `blake3-legacy` : compatibility only. Reproduces keys made with releases before the BLAKE3 fix (see `CHANGELOG.md`).
 
 ### Encoders (`--encode`)
 - `hex` : Hexadecimal format (default)
@@ -111,7 +116,7 @@ amnesic_hasher [MODE] [OPTIONS]
 - `base85` : High-density Ascii85 format
 
 ### Additional Options
-- `--length <N>` : Output size in bytes (used with BLAKE3 / Explode mode, default 32)
+- `--length <N>` : Output size in bytes, 1 to 4096 (BLAKE3 / Explode mode)
 - `--file <PATH>` : Read input vector from file instead of interactive TTY / STDIN
 - `--list-variants` : List all registered drop-in processing variants
 - `-h`, `--help` : Show help screen
@@ -139,6 +144,32 @@ amnesic_hasher [MODE] [OPTIONS]
    ```bash
    echo -n "MasterKey" | ./amnesic_hasher --explode --algo blake3 --length 64 --encode hex
    ```
+
+---
+
+## Explode Mode Specification
+
+Explode mode is defined so that every output can be reproduced by hand with standard tools. `H` is the selected hash with its full digest (SHA-256: 32 bytes, SHA-512: 64 bytes, BLAKE3: 32 bytes).
+
+1. `T = salt || input` (the salt is empty unless `--salt` is given)
+2. Repeat `rounds` times: `T = H(T)` (raw digest bytes)
+3. Expand `T` to `length` bytes:
+   - **SHA-256 / SHA-512**, counter mode: `block_0 = H(T)`, `block_i = H(T || "i")` where `"i"` is the decimal counter as ASCII (`1`, `2`, ...). The output is `block_0 || block_1 || ...` truncated to `length`.
+   - **BLAKE3**: `BLAKE3-XOF(T, length)`.
+
+Defaults: 50000 rounds; length is the digest size for SHA (32 or 64) and 64 bytes for BLAKE3. With the defaults, the SHA outputs are identical to earlier releases.
+
+Reproducing SHA-512 explode with bash and coreutils (slow with 50000 rounds, but independent of this binary):
+
+```bash
+hex2bin() { printf "$(printf '%s' "$1" | sed 's/../\\x&/g')"; }
+T=$(printf '%s%s' "$SALT" "$INPUT" | od -An -v -tx1 | tr -d ' \n')
+for ((i = 0; i < 50000; i++)); do T=$(hex2bin "$T" | sha512sum | cut -d' ' -f1); done
+hex2bin "$T" | sha512sum                     # block 0 (the default 64-byte output)
+{ hex2bin "$T"; printf 1; } | sha512sum      # block 1, only for --length > 64
+```
+
+For BLAKE3, use `b3sum --raw` for the rounds and `b3sum --length <N>` for the last step. `tests/cli_tests.sh` checks the binary against this recipe.
 
 ---
 
