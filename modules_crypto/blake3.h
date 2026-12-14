@@ -40,5 +40,7 @@ void blake3_hasher_init(AmnesicBLAKE3Hasher *self);
 void blake3_hasher_update(AmnesicBLAKE3Hasher *self, const void *input, size_t input_len);
 void blake3_hasher_finalize(const AmnesicBLAKE3Hasher *self, uint8_t *out, size_t out_len);
 void blake3_hash(const uint8_t *input, size_t input_len, uint8_t *out, size_t out_len);
+/* Pre-fix finalization, wrong for inputs > 1024 bytes. Compatibility only. */
+void blake3_hash_legacy(const uint8_t *input, size_t input_len, uint8_t *out, size_t out_len);
 
 #endif

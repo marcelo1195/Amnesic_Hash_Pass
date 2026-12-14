@@ -34,9 +34,16 @@ int generate_hash(CryptoAlgo algo,
             return AMNESIC_SUCCESS;
         }
 
-        case ALGO_BLAKE3: {
-            size_t final_len = (req_output_len > 0 && req_output_len < BLAKE3_OUT_LEN) ? req_output_len : BLAKE3_OUT_LEN;
-            blake3_hash(input, input_len, output, final_len);
+        case ALGO_BLAKE3:
+        case ALGO_BLAKE3_LEGACY: {
+            /* BLAKE3 is an XOF: any length is valid and shorter outputs are
+             * prefixes of longer ones. The caller sizes the output buffer. */
+            size_t final_len = (req_output_len > 0) ? req_output_len : BLAKE3_OUT_LEN;
+            if (algo == ALGO_BLAKE3_LEGACY) {
+                blake3_hash_legacy(input, input_len, output, final_len);
+            } else {
+                blake3_hash(input, input_len, output, final_len);
+            }
             *out_len = final_len;
             return AMNESIC_SUCCESS;
         }
@@ -50,7 +57,8 @@ size_t get_crypto_digest_size(CryptoAlgo algo) {
     switch (algo) {
         case ALGO_SHA256: return SHA256_DIGEST_SIZE;
         case ALGO_SHA512: return SHA512_DIGEST_SIZE;
-        case ALGO_BLAKE3: return BLAKE3_OUT_LEN;
+        case ALGO_BLAKE3:
+        case ALGO_BLAKE3_LEGACY: return BLAKE3_OUT_LEN;
         default: return 0;
     }
 }

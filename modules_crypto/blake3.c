@@ -196,7 +196,95 @@ void blake3_hasher_update(AmnesicBLAKE3Hasher *self, const void *input, size_t i
     }
 }
 
+/* Serialize two chaining values into one 64-byte parent block (left || right). */
+static void parent_block(const uint32_t left[8], const uint32_t right[8], uint8_t block[64]) {
+    for (size_t i = 0; i < 8; i++) {
+        block[i * 4]          = (uint8_t)(left[i]);
+        block[i * 4 + 1]      = (uint8_t)(left[i] >> 8);
+        block[i * 4 + 2]      = (uint8_t)(left[i] >> 16);
+        block[i * 4 + 3]      = (uint8_t)(left[i] >> 24);
+        block[32 + i * 4]     = (uint8_t)(right[i]);
+        block[32 + i * 4 + 1] = (uint8_t)(right[i] >> 8);
+        block[32 + i * 4 + 2] = (uint8_t)(right[i] >> 16);
+        block[32 + i * 4 + 3] = (uint8_t)(right[i] >> 24);
+    }
+}
+
+/*
+ * The root node is described by (input_cv, block, block_len, flags) and is only
+ * compressed with the ROOT flag while squeezing output. Every non-root node is
+ * reduced to its 32-byte chaining value first. The previous implementation
+ * applied ROOT to the last parent and then compressed the result again as a
+ * second parent, which produced wrong digests for inputs larger than 1024 bytes.
+ */
 void blake3_hasher_finalize(const AmnesicBLAKE3Hasher *self, uint8_t *out, size_t out_len) {
+    if (!self || !out || out_len == 0) return;
+
+    uint32_t node_cv[8];
+    uint8_t node_block[64];
+    uint8_t node_block_len;
+    uint8_t node_flags;
+    uint64_t node_counter;
+    uint32_t out16[16];
+
+    /* Start with the output node of the current (last) chunk. */
+    memcpy(node_cv, self->chunk.cv, sizeof(node_cv));
+    memcpy(node_block, self->chunk.buf, sizeof(node_block));
+    node_block_len = self->chunk.buf_len;
+    node_flags = (uint8_t)(chunk_state_flags(&self->chunk) | BLAKE3_CHUNK_END);
+    node_counter = self->chunk.chunk_counter;
+
+    /* Merge with the stacked subtrees, right to left. */
+    size_t stack_len = self->cv_stack_len;
+    while (stack_len > 0) {
+        stack_len--;
+        uint32_t right_cv[8];
+        compress(node_cv, node_block, node_block_len, node_counter, node_flags, out16);
+        memcpy(right_cv, out16, sizeof(right_cv));
+
+        parent_block(&self->cv_stack[stack_len * 8], right_cv, node_block);
+        memcpy(node_cv, self->key, sizeof(node_cv));
+        node_block_len = BLAKE3_BLOCK_LEN;
+        node_flags = (uint8_t)(self->flags | BLAKE3_PARENT);
+        node_counter = 0;
+        secure_wipe(right_cv, sizeof(right_cv));
+    }
+
+    /* Squeeze the root node (XOF): one compression per 64 output bytes. */
+    size_t out_offset = 0;
+    uint64_t output_block_counter = 0;
+    while (out_offset < out_len) {
+        compress(node_cv, node_block, node_block_len, output_block_counter,
+                 (uint8_t)(node_flags | BLAKE3_ROOT), out16);
+        for (size_t w = 0; w < 16 && out_offset < out_len; w++) {
+            for (size_t b = 0; b < 4 && out_offset < out_len; b++) {
+                out[out_offset++] = (uint8_t)(out16[w] >> (8 * b));
+            }
+        }
+        output_block_counter++;
+    }
+
+    secure_wipe(node_cv, sizeof(node_cv));
+    secure_wipe(node_block, sizeof(node_block));
+    secure_wipe(out16, sizeof(out16));
+}
+
+void blake3_hash(const uint8_t *input, size_t input_len, uint8_t *out, size_t out_len) {
+    AmnesicBLAKE3Hasher hasher;
+    blake3_hasher_init(&hasher);
+    blake3_hasher_update(&hasher, input, input_len);
+    blake3_hasher_finalize(&hasher, out, out_len);
+    secure_wipe(&hasher, sizeof(hasher));
+}
+
+/*
+ * COMPATIBILITY ONLY (--algo blake3-legacy).
+ * This is the finalization shipped before the fix. It is NOT BLAKE3 for inputs
+ * longer than 1024 bytes: the root parent was compressed twice. It is kept
+ * unchanged so that keys derived with older releases can still be recovered.
+ * For inputs up to 1024 bytes it is identical to blake3_hash().
+ */
+static void blake3_hasher_finalize_legacy(const AmnesicBLAKE3Hasher *self, uint8_t *out, size_t out_len) {
     if (!self || !out || out_len == 0) return;
 
     AmnesicBLAKE3Hasher copy = *self;
@@ -269,9 +357,10 @@ void blake3_hasher_finalize(const AmnesicBLAKE3Hasher *self, uint8_t *out, size_
     secure_wipe(out16, sizeof(out16));
 }
 
-void blake3_hash(const uint8_t *input, size_t input_len, uint8_t *out, size_t out_len) {
+void blake3_hash_legacy(const uint8_t *input, size_t input_len, uint8_t *out, size_t out_len) {
     AmnesicBLAKE3Hasher hasher;
     blake3_hasher_init(&hasher);
     blake3_hasher_update(&hasher, input, input_len);
-    blake3_hasher_finalize(&hasher, out, out_len);
+    blake3_hasher_finalize_legacy(&hasher, out, out_len);
+    secure_wipe(&hasher, sizeof(hasher));
 }

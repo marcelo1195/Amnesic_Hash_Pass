@@ -67,7 +67,7 @@ int variant_1_sequential(CryptoAlgo algo, const unsigned char *input, size_t inp
     }
 
     /* Step 4: Calculate final hash of the assembled text block */
-    int ret = generate_hash(algo, block_buffer, current_offset, output, max_out_len, out_len);
+    int ret = generate_hash(algo, block_buffer, current_offset, output, digest_size, out_len);
 
     /* Zeroize temporary memory block */
     secure_wipe(block_buffer, total_block_len);
